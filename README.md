@@ -1,0 +1,1 @@
+# Ekstraksi-Otomatis-Laporan-Keuangan-Universitas-Indonesia-2009-2024-
