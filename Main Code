@@ -1,0 +1,248 @@
+# ============================================================
+# EKSTRAKSI LAPORAN KEUANGAN UNIVERSITAS INDONESIA (2009-2024)
+# ============================================================
+
+import requests
+import os
+import re
+import time
+import csv
+import pdfplumber
+import fitz
+import pytesseract
+from PIL import Image
+from io import BytesIO
+import urllib3
+
+# Jalur Tesseract Pada Windows/Local Disk
+if os.name == 'nt':
+    pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
+
+# Matikan peringatan SSL merah di terminal
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+# KONFIGURASI
+PDF_DIR = "pdf_ui"
+os.makedirs(PDF_DIR, exist_ok=True)
+OUTPUT_CSV = "laporan_keuangan_ui.csv"
+
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36",
+    "Referer": "https://ppid.ui.ac.id/laporan-keuangan-universitas-indonesia/",
+    "Accept": "application/pdf,*/*",
+}
+
+PDF_SOURCES = [
+    (2009, "Laporan_Keuangan_UI_2009.pdf", "https://files.ui.ac.id/d/333cd1162a/files/?p=/Laporan%20Keuangan%20UI%202009.pdf&dl=1"),
+    (2010, "Laporan_Keuangan_UI_2010.pdf", "https://files.ui.ac.id/d/333cd1162a/files/?p=/Laporan%20Keuangan%20UI%202010.pdf&dl=1"),
+    (2011, "Laporan_Keuangan_UI_2011.pdf", "https://files.ui.ac.id/d/333cd1162a/files/?p=/Laporan%20Keuangan%20UI%202011.pdf&dl=1"),
+    (2012, "Laporan_Keuangan_UI_2012.pdf", "https://files.ui.ac.id/d/333cd1162a/files/?p=/Laporan%20Keuangan%20UI%202012.pdf&dl=1"),
+    (2013, "Laporan_Keuangan_UI_2013.pdf", "https://files.ui.ac.id/d/333cd1162a/files/?p=/Laporan%20Keuangan%20UI%202013.pdf&dl=1"),
+    (2014, "Laporan_Keuangan_UI_2014.pdf", "https://files.ui.ac.id/d/333cd1162a/files/?p=/Laporan%20Keuangan%20UI%202014.pdf&dl=1"),
+    (2015, "Laporan_Keuangan_UI_2015.pdf", "https://files.ui.ac.id/d/333cd1162a/files/?p=/Laporan%20Keuangan%20UI%202015.pdf&dl=1"),
+    (2017, "Laporan_Keuangan_UI_2017.pdf", "https://files.ui.ac.id/d/333cd1162a/files/?p=/Laporan%20Keuangan%20UI%202017.pdf&dl=1"),
+    (2018, "Laporan_Keuangan_UI_2018.pdf", "https://files.ui.ac.id/d/333cd1162a/files/?p=/Laporan%20Keuangan%20UI%202018.pdf&dl=1"),
+    (2019, "Laporan_Keuangan_UI_2019.pdf", "https://files.ui.ac.id/d/333cd1162a/files/?p=/Laporan%20Keuangan%20UI%202019.pdf&dl=1"),
+    (2020, "Laporan_Keuangan_UI_2020.pdf", "https://files.ui.ac.id/d/333cd1162a/files/?p=/Laporan%20Keuangan%20UI%202020.pdf&dl=1"),
+    (2021, "Laporan_Keuangan_UI_2021.pdf", "https://files.ui.ac.id/d/333cd1162a/files/?p=/Laporan%20Keuangan%20UI%202021.pdf&dl=1"),
+    (2022, "Laporan_Keuangan_UI_2022.pdf", "https://files.ui.ac.id/d/333cd1162a/files/?p=/Laporan%20Keuangan%20UI%2022.pdf&dl=1"),
+    (2023, "Laporan_Keuangan_UI_2023.pdf", "https://ppid.ui.ac.id/wp-content/uploads/2024/10/Laporan-Keuangan-UI-2023-Audited.pdf"),
+    (2024, "Laporan_Keuangan_UI_2024.pdf", "https://ppid.ui.ac.id/wp-content/uploads/2025/10/Final-Audited-Report-Universitas-Indonesia-2024.pdf"),
+]
+
+def download_pdf(url, dest_path, retries=3):
+    if os.path.exists(dest_path) and os.path.getsize(dest_path) > 1000:
+        return True
+    for attempt in range(1, retries + 1):
+        try:
+            resp = requests.get(url, headers=HEADERS, stream=True, allow_redirects=True, timeout=120, verify=False)
+            resp.raise_for_status()
+            content_type = resp.headers.get("Content-Type", "")
+            if "pdf" not in content_type and "octet-stream" not in content_type:
+                return False
+            with open(dest_path, "wb") as f:
+                for chunk in resp.iter_content(chunk_size=8192):
+                    if chunk: f.write(chunk)
+            if os.path.getsize(dest_path) / 1024 > 10:
+                return True
+        except:
+            pass
+        time.sleep(attempt * 2)
+    return False
+
+def extract_text_pdfplumber(pdf_path):
+    full_text = []
+    try:
+        with pdfplumber.open(pdf_path) as pdf:
+            for page in pdf.pages:
+                t = page.extract_text()
+                if t: full_text.append(t)
+    except:
+        pass
+    return "\n".join(full_text)
+
+def extract_text_ocr(pdf_path, dpi=200):
+    full_text = []
+    try:
+        doc = fitz.open(pdf_path)
+        for i in range(len(doc)):
+            page = doc.load_page(i)
+            mat = fitz.Matrix(dpi / 72, dpi / 72)
+            pix = page.get_pixmap(matrix=mat, alpha=False)
+            img = Image.open(BytesIO(pix.tobytes("png")))
+            text = pytesseract.image_to_string(img, lang="ind+eng", config="--psm 6")
+            full_text.append(text)
+        doc.close()
+    except Exception as e:
+        print(f" OCR gagal/Tesseract belum disetting: {e}")
+    return "\n".join(full_text)
+
+def parse_number(raw):
+    raw = re.sub(r"[Rp\s\–\-]", "", raw.strip())
+    has_dot, has_comma = "." in raw, "," in raw
+    if has_dot and has_comma:
+        if raw.rfind(".") < raw.rfind(","): raw = raw.replace(".", "").replace(",", ".")
+        else: raw = raw.replace(",", "")
+    elif has_dot and raw.count(".") > 1: raw = raw.replace(".", "")
+    elif has_comma: raw = raw.replace(",", "")
+    try: return float(raw)
+    except: return 0.0
+
+# =============================================================
+# LINE SCANNER + REGEX GLOBAL
+# =============================================================
+def find_financial_values(text):
+    lines = text.split('\n')
+    candidates_p = []
+    candidates_b = []
+
+    # Strategi 1: Scan Baris demi Baris (Sangat Ampuh untuk Tabel Kolom)
+    for line in lines:
+        line_clean = line.strip()
+        numbers = re.findall(r'([\d][.\d,]{5,})', line_clean)
+        if not numbers:
+            continue
+
+        # Cek indikator Pendapatan
+        is_p = False
+        if any(k in line_clean.lower() for k in ["jumlah pendapatan", "total pendapatan", "jumlah penghasilan", "total penghasilan", "realisasi pendapatan", "pendapatan operasional", "total penerimaan", "jumlah penerimaan"]):
+            is_p = True
+        elif "pendapatan" in line_clean.lower() and any(k in line_clean.lower() for k in ["jumlah", "total"]):
+            is_p = True
+
+        # Cek indikator Belanja/Beban
+        is_b = False
+        if any(k in line_clean.lower() for k in ["jumlah belanja", "total belanja", "jumlah beban", "total beban", "total pengeluaran", "realisasi belanja", "beban operasional", "jumlah pengeluaran"]):
+            is_b = True
+        elif any(k in line_clean.lower() for k in ["belanja", "beban", "pengeluaran"]) and any(k in line_clean.lower() for k in ["jumlah", "total"]):
+            is_b = True
+
+        for num_str in numbers:
+            val = parse_number(num_str)
+            if val > 100000:
+                if is_p: candidates_p.append(val)
+                if is_b: candidates_b.append(val)
+
+    # Strategi 2: Global Regex Multiline (Jika scan baris gagal)
+    if not candidates_p:
+        patterns_p = [
+            r"(?i)jumlah\s+pendapatan[\s\S]{0,250}?([\d][.\d,]{5,})",
+            r"(?i)total\s+pendapatan[\s\S]{0,250}?([\d][.\d,]{5,})",
+            r"(?i)jumlah\s+penerimaan[\s\S]{0,250}?([\d][.\d,]{5,})",
+        ]
+        for pat in patterns_p:
+            for m in re.findall(pat, text):
+                val = parse_number(m)
+                if val > 100000: candidates_p.append(val)
+
+    if not candidates_b:
+        patterns_b = [
+            r"(?i)jumlah\s+belanja[\s\S]{0,250}?([\d][.\d,]{5,})",
+            r"(?i)jumlah\s+beban[\s\S]{0,250}?([\d][.\d,]{5,})",
+            r"(?i)total\s+beban[\s\S]{0,250}?([\d][.\d,]{5,})",
+            r"(?i)total\s+pengeluaran[\s\S]{0,250}?([\d][.\d,]{5,})",
+        ]
+        for pat in patterns_b:
+            for m in re.findall(pat, text):
+                val = parse_number(m)
+                if val > 100000: candidates_b.append(val)
+
+    # Fungsi Normalisasi Otomatis "Dalam Jutaan Rupiah"
+    def normalize(candidates):
+        if not candidates: return None
+        max_val = max(candidates)
+        if max_val < 10_000_000_000:  # Jika < 10 Miliar, tandanya laporannya disingkat
+            max_val *= 1_000_000
+        return max_val
+
+    return {
+        "total_pendapatan": normalize(candidates_p),
+        "total_belanja":    normalize(candidates_b),
+    }
+    
+# =============================================================
+# MAIN EXECUTION
+# =============================================================
+
+def main():
+    print("=" * 60)
+    print("  EKSTRAKSI LAPORAN KEUANGAN UI (2009-2024)")
+    print("=" * 60)
+
+    results = []
+
+    for tahun, nama_file, url in PDF_SOURCES:
+        pdf_path = os.path.join(PDF_DIR, nama_file)
+        print(f"\n[{tahun}] {nama_file}")
+
+        success = download_pdf(url, pdf_path)
+        if not success:
+            results.append({"tahun": tahun, "nama_file": nama_file, "total_pendapatan": "GAGAL_DOWNLOAD", "total_belanja": "GAGAL_DOWNLOAD"})
+            continue
+
+        # Tahap Ekstraksi Pertama menggunakan pdfplumber
+        text = extract_text_pdfplumber(pdf_path)
+        values = find_financial_values(text)
+        
+        pendapatan = values["total_pendapatan"]
+        belanja = values["total_belanja"]
+
+        # FORCE OCR FALLBACK RETRY
+        # Jika hasil zonk, paksa render PDF ke gambar dan baca ulang dengan Tesseract OCR
+        if not pendapatan or not belanja:
+            print("  -> Hasil kosong/tidak lengkap. Memaksa mode Tesseract OCR...")
+            text_ocr = extract_text_ocr(pdf_path)
+            values_ocr = find_financial_values(text_ocr)
+            
+            if values_ocr["total_pendapatan"]: pendapatan = values_ocr["total_pendapatan"]
+            if values_ocr["total_belanja"]: belanja = values_ocr["total_belanja"]
+
+        print(f"  -> Pendapatan : {'Rp {:,.0f}'.format(pendapatan) if pendapatan else 'TIDAK DITEMUKAN'}")
+        print(f"  -> Belanja    : {'Rp {:,.0f}'.format(belanja)    if belanja    else 'TIDAK DITEMUKAN'}")
+
+        results.append({
+            "tahun":            tahun,
+            "nama_file":        nama_file,
+            "total_pendapatan": f"{pendapatan:.0f}" if pendapatan else "TIDAK_DITEMUKAN",
+            "total_belanja":    f"{belanja:.0f}"    if belanja    else "TIDAK_DITEMUKAN",
+        })
+
+    # Simpan Hasil Akhir ke CSV
+    with open(OUTPUT_CSV, "w", newline="", encoding="utf-8-sig") as f:
+        fieldnames = ["tahun", "nama_file", "total_pendapatan", "total_belanja"]
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(results)
+
+    print("\n" + "=" * 60)
+    print("RINGKASAN AKHIR (TER-NORMALISASI):")
+    print(f"{'Tahun':<6} {'Total Pendapatan (Rp)':>24} {'Total Belanja (Rp)':>24}")
+    print("-" * 56)
+    for r in results:
+        p, b = r["total_pendapatan"], r["total_belanja"]
+        p_s = f"{float(p):>24,.0f}" if p.isdigit() else f"{p:>24}"
+        b_s = f"{float(b):>24,.0f}" if b.isdigit() else f"{b:>24}"
+        print(f"{r['tahun']:<6} {p_s} {b_s}")
+
+if __name__ == "__main__":
+    main()
