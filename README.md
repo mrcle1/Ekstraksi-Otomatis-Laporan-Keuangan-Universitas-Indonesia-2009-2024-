@@ -6,7 +6,7 @@ Faculty of Mathematics and Natural Sciences.
 I'm passionate about turning raw data into meaningful insight.
 
 - 🌏 Based in Jayapura, Papua — Indonesia
-- 📊 GPA: 3.73 / 4.00
+- 📊 GPA: 3.78 / 4.00
 - 🔬 Currently researching: **ALS Recommendation Systems**
 - 🌱 Learning: Machine Learning · Econometrics · Data Mining
 
